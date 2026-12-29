@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pixel tree generator 2D</title>
+<meta name="claude:search" content="A 2D pixel art tree generator. Pick a tree type including pine, season, leaf shape, colour palette, size, seed and trunk crookedness, then export a transparent PNG sprite or a sheet of 16 variations. Dark terminal look with green and amber.">
+<style>
+:root{--bg:#050a06;--panel:#0a140c;--fg:#5ee27a;--amber:#ffb000;box-sizing:border-box;color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;display:flex}
+main{flex:1;min-width:0;min-height:0;display:grid;place-items:center;container-type:size}
+canvas{width:96cqmin;height:96cqmin;image-rendering:pixelated}
+aside{width:280px;background:var(--panel);padding:16px;overflow:auto}
+h1{font-size:16px;margin:0 0 12px;color:var(--amber)}
+label{display:block;margin:10px 0}
+output{color:var(--amber);float:right}
+input,select{width:100%;accent-color:var(--amber);font:inherit}
+input[type=number],select{background:var(--bg);color:var(--fg);border:0;padding:8px}
+button{width:100%;margin-top:8px;padding:10px;border:0;background:#12301a;color:var(--fg);font:inherit;cursor:pointer}
+button:hover{background:var(--fg);color:var(--bg)}
+.colors{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:10px 0}
+.colors label{margin:0;font-size:12px}
+.colors input{height:32px;padding:0;border:0;background:none}
+:focus-visible{outline:2px solid var(--amber)}
+@media(max-width:700px){body{flex-direction:column}main{flex:0 0 50%}aside{width:100%;flex:1;min-height:0}}
+</style>
+</head>
+<body>
+<main><canvas id="c" role="img" aria-label="Generated pixel tree"></canvas></main>
+<aside>
+<h1>Pixel tree generator</h1>
+<label>Tree type<select id="type"><option value="oak">Oak</option><option value="birch">Birch</option><option value="spruce">Pine</option><option value="acacia">Acacia</option><option value="willow">Willow</option><option value="jungle">Jungle</option></select></label>
+<label>Season<select id="season"><option value="summer">Summer</option><option value="spring">Spring</option><option value="autumn">Autumn</option><option value="winter">Winter</option><option value="bare">Bare</option></select></label>
+<label>View<select id="view"><option value="side">Side</option><option value="iso">Isometric 45°</option></select></label>
+<label>Leaf shape<select id="shape"><option value="solid">Solid clumps</option><option value="diamond">Diamond</option><option value="heart">Heart</option><option value="star">Star</option><option value="needle">Needle</option><option value="square">Square</option></select></label>
+<label>Palette<select id="palette"><option value="season">Season colours</option><option value="gameboy">Game Boy</option><option value="sunset">Sunset</option><option value="neon">Neon</option></select></label>
+<div class="colors"><label>Leaf dark<input type="color" id="c0"></label><label>Leaf mid<input type="color" id="c1"></label><label>Leaf light<input type="color" id="c2"></label><label>Wood dark<input type="color" id="c3"></label><label>Wood light<input type="color" id="c4"></label><label>Outline<input type="color" id="c5"></label><label>Flower<input type="color" id="c6"></label><label>Fruit<input type="color" id="c7"></label></div>
+<label>Trunk height %<output id="thOut"></output><input type="range" id="th" min="50" max="150" value="100"></label>
+<label>Trunk width %<output id="twOut"></output><input type="range" id="tw" min="50" max="200" value="100"></label>
+<label>Branch length %<output id="blOut"></output><input type="range" id="bl" min="50" max="180" value="100"></label>
+<label>Branch size %<output id="bsOut"></output><input type="range" id="bs" min="50" max="200" value="100"></label>
+<label>Length randomness %<output id="varyOut"></output><input type="range" id="vary" min="0" max="100" value="80"></label>
+<label>Sub-branches<output id="subOut"></output><input type="range" id="sub" min="0" max="4" value="2"></label>
+<label>Flowers<output id="flowerOut"></output><input type="range" id="flower" min="0" max="100" value="0"></label>
+<label>Fruit<output id="fruitOut"></output><input type="range" id="fruit" min="0" max="100" value="0"></label>
+<label>Seed<input type="number" id="seed" value="42"></label>
+<label>Size (px)<output id="sizeOut"></output><input type="range" id="size" min="32" max="160" step="8" value="64"></label>
+<label>Trunk crookedness %<output id="bendOut"></output><input type="range" id="bend" min="0" max="100" value="35"></label>
+<label>Branches<output id="branchesOut"></output><input type="range" id="branches" min="0" max="14" value="5"></label>
+<label>Leaf size %<output id="leafOut"></output><input type="range" id="leaf" min="50" max="150" value="100"></label>
+<label>Outline<select id="outline"><option value="1">On</option><option value="0">Off</option></select></label>
+<label>Shadow<select id="shadow"><option value="on">On</option><option value="off">Off</option></select></label>
+<label>Export scale<select id="scale"><option>1</option><option>2</option><option selected>4</option><option>8</option><option>16</option><option>32</option></select></label>
+<button id="random">New random seed</button>
+<button id="png">Export PNG</button>
+<button id="shade">Export shadow only</button>
+<button id="sheet">Export 16 variations</button>
+<p id="status" role="status"></p>
+</aside>
+<script>
+const $=id=>document.getElementById(id);
+function rng(a){return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+// trunk height, trunk width, branches, crown radius (all as a fraction of the sprite)
+const TYPES={oak:[.55,.09,5,.17],birch:[.65,.05,4,.12],spruce:[.82,.07,0,.28],acacia:[.55,.06,3,.17],willow:[.55,.1,6,.16],jungle:[.72,.12,4,.17]};
+const LEAVES={summer:['#24602f','#38893b','#68b64a'],spring:['#b8577f','#e58bac','#f8c4d5'],autumn:['#8f3b1b','#cf6a1f','#eda531'],winter:['#1f4a3a','#2f6b4f','#e8f4f8']};
+
+// isometric view: build the tree from blocks, turn it 45 degrees, draw each block as a 4x4 px cube
+function isoDraw(o,put){
+  const S=o.size,[hf,wf,nb,cf]=TYPES[o.type];
+  for(let f=1;f>.2;f*=.9){
+    const r=rng(o.seed),blocks=new Map(),N=Math.max(6,Math.round(S*hf*o.th*f/2.8)),R=Math.max(2,Math.round(S*cf*o.leaf/100*f/3));
+    const set=(x,y,z,k)=>{const key=`${x},${y},${z}`;if(y>=0&&(k===1||!blocks.has(key)))blocks.set(key,k)};
+    const bend=o.bend/100,lean=r()*6.28,thick=Math.max(1,Math.round((wf>.08&&S>=64?2:1)*o.tw)),spine=[];
+    let px=0,pz=0;
+    for(let y=0;y<N;y++){
+      const d=bend*N*.35*(y/N)**2,gx=Math.round(Math.cos(lean)*d),gz=Math.round(Math.sin(lean)*d);
+      const slab=()=>{for(let a=0;a<thick;a++)for(let b=0;b<thick;b++)set(px+a,y,pz+b,1)};
+      slab();
+      while(px!==gx){px+=Math.sign(gx-px);slab()}
+      while(pz!==gz){pz+=Math.sign(gz-pz);slab()}
+      spine.push([px,pz]);
+    }
+    const ball=(cx,cy,cz,rad,squash)=>{
+      if(o.season==='bare')return;
+      for(let x=-rad;x<=rad;x++)for(let y=-rad;y<=rad;y++)for(let z=-rad;z<=rad;z++)
+        if(x*x+z*z+(y*squash)**2<=rad*rad+r()*rad)set(cx+x,cy+y,cz+z,2);
+    };
+    const tips=[[px,N,pz]],subs=[],turn=r()*6.28;
+    for(let i=0;i<o.branches;i++){
+      const a=turn+i*2.4,y=Math.floor(N*(.45+r()*.4)),len=Math.max(2,Math.round(N*(.3+(r()-.5)*.45*o.vary)*o.bl));
+      let [x,z]=spine[y],h=y;
+      const path=[];
+      for(let s=1;s<=len;s++){
+        if(s%2)x+=Math.round(Math.cos(a));else z+=Math.round(Math.sin(a));
+        set(x,h,z,1);
+        if(o.bs>1.2)set(x,h-1,z,1);
+        if(r()<.5)set(x,++h,z,1);
+        path.push([x,h,z]);
+      }
+      tips.push([x,h,z]);
+      for(let j=0;j<o.sub;j++){
+        let [bx,by,bz]=path[Math.floor(r()*path.length)];
+        const b=a+(r()<.5?1.4:-1.4),n=1+Math.floor(r()*Math.max(2,len*.7));
+        for(let s=1;s<=n;s++){
+          if(s%2)bx+=Math.round(Math.cos(b));else bz+=Math.round(Math.sin(b));
+          set(bx,by,bz,1);
+          if(r()<.4)set(bx,++by,bz,1);
+        }
+        subs.push([bx,by,bz]);
+      }
+    }
+    if(o.type==='spruce'){
+      const low=Math.floor(N*.2);
+      for(let y=low;y<=N+1;y++){
+        const [x,z]=spine[Math.min(y,N-1)],rad=Math.round(R*(1-(y-low)/(N+2-low)))+((y-low)%2?0:1);
+        if(o.season!=='bare')for(let a=-rad;a<=rad;a++)for(let b=-rad;b<=rad;b++)if(a*a+b*b<=rad*rad+r())set(x+a,y,z+b,2);
+      }
+    }else{
+      for(const t of tips)ball(...t,R,o.type==='acacia'?3:1.3);
+      for(const t of subs)ball(...t,Math.max(1,R-1),o.type==='acacia'?3:1.3);
+    }
+    if(o.type==='willow')for(const [key,k] of [...blocks]){
+      const [x,y,z]=key.split(',').map(Number);
+      if(k===2&&!blocks.has(`${x},${y-1},${z}`)&&r()<.3)for(let i=1,n=2+r()*N*.3;i<n&&y-i>0;i++)set(x,y-i,z,2);
+    }
+    // screen position, sorted back to front
+    const cubes=[...blocks].map(([key,k])=>{const [x,y,z]=key.split(',').map(Number);return{k,x,y,z,sx:(x-z)*2,sy:x+z-y*2,d:x+y+z}}).sort((a,b)=>a.d-b.d);
+    let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+    for(const c of cubes){x0=Math.min(x0,c.sx);x1=Math.max(x1,c.sx+4);y0=Math.min(y0,c.sy);y1=Math.max(y1,c.sy+4)}
+    // too big for the sprite: rebuild smaller
+    const gap=Math.round(S*.1);
+    if((x1-x0>S-2||y1-y0>S-2-gap)&&f*.9>.2)continue;
+    const ox=Math.round((S-(x1-x0))/2)-x0,oy=S-2-gap-y1;
+    for(const c of cubes)for(let j=0;j<4;j++)for(let i=0;i<4;i++){
+      if((j===0||j===3)&&(i===0||i===3))continue;
+      const tn=j<2?(c.k===2?2:1):i<2?1:0;
+      put(c.sx+ox+i,c.sy+oy+j,c.k,tn);
+    }
+    return[ox+2,oy+3];
+  }
+}
+
+function render(o){
+  const S=o.size,r=rng(o.seed),cells=new Uint8Array(S*S),tone=new Uint8Array(S*S);
+  const [hf,wf,nb,cf]=TYPES[o.type],H=Math.min(S*hf*o.th,S*.84),bend=o.bend/100,ground=S-2-Math.round(S*.07);
+  const put=(x,y,kind,t)=>{x=Math.round(x);y=Math.round(y);if(x>0&&y>0&&x<S-1&&y<S-1){cells[y*S+x]=kind;tone[y*S+x]=t}};
+  const limb=(x0,y0,x1,y1,w0,w1)=>{
+    const n=Math.ceil(Math.hypot(x1-x0,y1-y0))*2+1;
+    for(let i=0;i<=n;i++){
+      const t=i/n,w=Math.max(1,Math.round(w0+(w1-w0)*t)),x=x0+(x1-x0)*t,y=y0+(y1-y0)*t;
+      for(let k=0;k<w;k++)put(x-(w-1)/2+k,y,1,k<w/2?1:0);
+    }
+  };
+  const STAMPS={diamond:['.x.','xxx','.x.'],heart:['x.x','xxx','.x.'],star:['..x..','.xxx.','xxxxx','.x.x.'],needle:['..x','.x.','x..'],square:['xx','xx']};
+  const stamp=(cx,cy,t)=>STAMPS[o.shape].forEach((row,y)=>[...row].forEach((c,x)=>{if(c==='x')put(cx+x-1,cy+y-1,2,t)}));
+  let foot=[S/2,ground];
+  if(o.view==='iso')foot=isoDraw(o,put)||foot;else{
+  const lean=(r()-.5)*2*bend*S*.18,phase=r()*6.28;
+  const spine=t=>[S/2+lean*t*t+(Math.sin(t*7+phase)-Math.sin(phase))*bend*S*.04,ground-H*t];
+  const base=Math.max(1,S*wf*o.tw),twig=Math.max(2,S*wf)*o.bs;
+  for(let i=0;i<20;i++)limb(...spine(i/20),...spine((i+1)/20),base*(1-i/30),base*(1-(i+1)/30));
+  const tips=[];
+  for(let i=0;i<o.branches;i++){
+    const [x,y]=spine(.45+r()*.45),side=i%2?1:-1,len=S*(.17+(r()-.5)*.26*o.vary)*o.bl;
+    const rise=o.type==='acacia'?.8:.3+r()*.7;
+    const mx=x+side*len*.5,my=y-len*rise*.3,ex=x+side*len,ey=Math.max(S*.12,y-len*rise);
+    limb(x,y,mx,my,twig*.45,twig*.3);limb(mx,my,ex,ey,twig*.3,o.bs);
+    tips.push([ex,ey]);
+    for(let j=0;j<o.sub;j++){
+      const t=.25+r()*.65,u=t<.5?t*2:t*2-1;
+      const bx=t<.5?x+(mx-x)*u:mx+(ex-mx)*u,by=t<.5?y+(my-y)*u:my+(ey-my)*u;
+      const l=len*(.2+r()*.6*o.vary+.2),sx=bx+(r()<.75?side:-side)*l*(.3+r()*.7),sy=Math.max(S*.08,by-l*(.2+r()*.9));
+      limb(bx,by,sx,sy,Math.max(1,twig*.22),1);
+      tips.push([sx,sy,.55]);
+    }
+  }
+  const top=spine(1),crown=S*cf*o.leaf/100;
+  // one leaf clump: ragged edge, lit from the upper left
+  const clump=(cx,cy,rx,ry)=>{
+    if(o.shape!=='solid'){
+      for(let i=0,n=rx*ry/2.5;i<n;i++){
+        const a=r()*6.28,d=Math.sqrt(r()),x=Math.cos(a)*d,y=Math.sin(a)*d,light=-x*.5-y+(r()-.5)*.6;
+        stamp(cx+x*rx,cy+y*ry,light>.45?2:light>-.35?1:0);
+      }
+      return;
+    }
+    for(let y=Math.floor(-ry);y<=ry;y++)for(let x=Math.floor(-rx);x<=rx;x++){
+      const d=(x/rx)**2+(y/ry)**2;
+      if(d>1||(d>.65&&r()<.4))continue;
+      const light=-x/rx*.5-y/ry+(r()-.5)*.6;
+      put(cx+x,cy+y,2,light>.45?2:light>-.35?1:0);
+    }
+  };
+  if(o.season!=='bare'){
+    if(o.type==='spruce'){
+      // overlapping skirts, bottom first, each with drooping ragged tips and a shaded underside
+      const tiers=Math.max(4,Math.round(S/12)),low=ground-H*.18,high=top[1]-S*.02,step=(low-high)/tiers;
+      for(let i=0;i<tiers;i++){
+        const t=i/tiers,cy=low-step*i,w=crown*(1-t*.8)*(.9+r()*.2),h=step*2,cx=spine(Math.min(1,(ground-cy)/H))[0];
+        for(let x=Math.ceil(-w);x<=w;x++){
+          const f=Math.abs(x)/w,y0=Math.round(cy-h*(1-f)),y1=Math.round(cy+f*h*.18+r()*2);
+          for(let y=y0;y<=y1;y++){
+            const tn=y>=y1-1?0:x<0&&y<y0+Math.max(2,h*.3)?2:1;
+            if(o.shape==='solid')put(cx+x,y,2,tn);
+            else if(r()<.3)stamp(cx+x,y,tn);
+          }
+        }
+      }
+      for(let y=0;y<S*.06;y++)put(top[0],high-y,2,2);
+    }else{
+      const flat=o.type==='acacia'?.4:.8;
+      for(const [x,y,s=1] of [...tips,top]){
+        clump(x,y,crown*s,crown*s*flat);
+        if(s===1&&o.type!=='acacia')clump(x+(r()-.5)*crown,y-r()*crown*.5,crown*.7,crown*.6);
+        if(o.type==='willow')for(let dx=-crown;dx<=crown;dx+=2){
+          const len=S*(.08+r()*.22);
+          for(let j=0;j<len&&y+j<ground-2;j++)put(x+dx,y+j,2,j<len*.3?2:dx<0?1:0);
+        }
+      }
+    }
+  }
+  }
+  // flowers and fruit sit on leaves, kept a few pixels apart
+  const deco=rng(o.seed+99),leafy=[],used=[];
+  for(let i=0;i<S*S;i++)if(cells[i]===2)leafy.push(i);
+  for(const [kind,amount,dots] of [[3,o.flower,[[0,0],[-1,0],[1,0],[0,-1],[0,1]]],[4,o.fruit,[[0,0],[1,0],[0,1],[1,1]]]]){
+    let need=Math.round(leafy.length*amount/2500);
+    for(let tries=0;need>0&&tries<2000;tries++){
+      const i=leafy[Math.floor(deco()*leafy.length)],x=i%S,y=Math.floor(i/S);
+      if(used.some(u=>Math.abs(u[0]-x)<4&&Math.abs(u[1]-y)<4))continue;
+      used.push([x,y]);need--;
+      dots.forEach(([a,b],n)=>put(x+a,y+b,kind,n?0:1));
+    }
+  }
+  const img=new ImageData(S,S),pal=o.colors.slice(0,3),wood=o.colors.slice(3,5);
+  const color=(i,hex)=>{const n=parseInt(hex.slice(1),16);img.data.set([n>>16,n>>8&255,n&255,255],i*4)};
+  let minX=S,maxX=0;
+  for(let i=0;i<S*S;i++)if(cells[i]){minX=Math.min(minX,i%S);maxX=Math.max(maxX,i%S)}
+  const rx=Math.max(4,(maxX-minX)*.38),ry=Math.max(2,Math.min(S*(o.view==='iso'?.09:.06),rx*.4));
+  const shade=i=>((i%S-foot[0]-rx*.12)/rx)**2+((Math.floor(i/S)-foot[1])/ry)**2<=1,dark=[0,0,0,90];
+  for(let i=0;i<S*S;i++){
+    if(o.shadow==='only'){if(shade(i))img.data.set(dark,i*4);continue}
+    if(cells[i]===3)color(i,tone[i]?'#ffe066':o.colors[6]);
+    else if(cells[i]===4)color(i,tone[i]?'#ffd9c9':o.colors[7]);
+    else if(cells[i]===1)color(i,wood[tone[i]]);
+    else if(cells[i]===2){
+      // winter puts snow only on leaves with open sky just above
+      let t=tone[i];
+      if(o.season==='winter'&&o.view!=='iso')t=!cells[i-S]||!cells[i-2*S]?2:Math.min(t,1);
+      color(i,pal[t]);
+    }else if(o.outline&&(cells[i-1]||cells[i+1]||cells[i-S]||cells[i+S]))color(i,o.colors[5]);
+    else if(o.shadow==='on'&&shade(i))img.data.set(dark,i*4);
+  }
+  return img;
+}
+
+const canvas=$('c'),ctx=canvas.getContext('2d');
+const options=()=>({seed:Number($('seed').value)|0,type:$('type').value,season:$('season').value,size:+$('size').value,bend:+$('bend').value,leaf:+$('leaf').value,outline:$('outline').value==='1',branches:+$('branches').value,shadow:$('shadow').value,view:$('view').value,shape:$('shape').value,colors:[0,1,2,3,4,5,6,7].map(i=>$('c'+i).value),th:+$('th').value/100,tw:+$('tw').value/100,bl:+$('bl').value/100,bs:+$('bs').value/100,sub:+$('sub').value,vary:+$('vary').value/100,flower:+$('flower').value,fruit:+$('fruit').value});
+const PALETTES={gameboy:['#306230','#8bac0f','#9bbc0f','#0f380f','#306230','#0f380f','#9bbc0f','#0f380f'],sunset:['#6b2d5c','#d1495b','#f4a259','#3b1f2b','#6e3b47','#1a0f14','#ffd6a5','#ff3864'],neon:['#0b6e4f','#00d98b','#b6ff5c','#2a1a5e','#5b3df5','#05020f','#ff4fd8','#ffe600']};
+function fillColors(){
+  const own=[...(LEAVES[$('season').value]||LEAVES.summer),...($('type').value==='birch'?['#b9b5a6','#e8e4d4']:['#4a2c18','#7a4c27']),'#140f12','#fff0f5','#d8342c'];
+  (PALETTES[$('palette').value]||own).forEach((v,i)=>$('c'+i).value=v);
+}
+// these run before the aside listener, so the colours are set when the tree redraws
+for(const id of ['type','season','palette'])$(id).addEventListener('input',fillColors);
+$('type').addEventListener('input',()=>$('branches').value=TYPES[$('type').value][2]);
+fillColors();
+function update(){
+  const o=options();
+  for(const id of ['size','bend','leaf','branches','th','tw','bl','bs','sub','vary','flower','fruit'])$(id+'Out').textContent=o[id];
+  canvas.width=canvas.height=o.size;
+  ctx.putImageData(render(o),0,0);
+  $('status').textContent=`Sprite: ${o.size} × ${o.size} px`;
+}
+document.querySelector('aside').addEventListener('input',update);
+$('random').onclick=()=>{$('seed').value=Math.floor(Math.random()*1e6);update()};
+
+let downloads=null;
+if(window.claude&&window.claude.use)window.claude.use('downloads').then(d=>downloads=d);
+
+// draws cols × cols trees with consecutive seeds, scaled up with hard pixel edges
+function exportPng(cols,suffix,extra){
+  const o={...options(),...extra},S=o.size,want=+$('scale').value;
+  // very large canvases fail in browsers, so cap the output at 8192 px
+  const k=Math.min(want,Math.floor(8192/(S*cols)));
+  const out=document.createElement('canvas'),tile=document.createElement('canvas');
+  out.width=out.height=S*k*cols;tile.width=tile.height=S;
+  const g=out.getContext('2d');g.imageSmoothingEnabled=false;
+  for(let i=0;i<cols*cols;i++){
+    tile.getContext('2d').putImageData(render({...o,seed:o.seed+i}),0,0);
+    g.drawImage(tile,i%cols*S*k,Math.floor(i/cols)*S*k,S*k,S*k);
+  }
+  const filename=`${o.type}-${o.season}-${o.view}-${o.seed}${suffix}.png`;
+  out.toBlob(async data=>{
+    if(!data){$('status').textContent='Image too large for this browser. Lower the export scale.';return}
+    try{
+      if(downloads)await downloads.save({filename,data});
+      else{
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(data);a.download=filename;a.click();
+        setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+      }
+      $('status').textContent=`Exported ${filename} at ${k}×`+(k<want?' (reduced to fit 8192 px)':'');
+    }catch(e){$('status').textContent=`Not saved: ${e.code||e.message}`}
+  });
+}
+$('png').onclick=()=>exportPng(1,'');
+$('shade').onclick=()=>exportPng(1,'-shadow',{shadow:'only'});
+$('sheet').onclick=()=>exportPng(4,'-sheet');
+update();
+</script>
+</body>
+</html>
